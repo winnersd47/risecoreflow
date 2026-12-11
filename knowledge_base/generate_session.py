@@ -17,6 +17,15 @@ import base64
 import os
 from pathlib import Path
 
+# Загружаем knowledge_base/.env автоматически
+_env_file = Path(__file__).parent / ".env"
+if _env_file.exists():
+    try:
+        from dotenv import load_dotenv
+        load_dotenv(_env_file)
+    except ImportError:
+        pass  # python-dotenv не установлен — используем только переменные окружения
+
 try:
     import socks
     _SOCKS = True
