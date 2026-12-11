@@ -2259,6 +2259,14 @@ def main():
 
     app.job_queue.run_repeating(scheduler_job, interval=SCHEDULER_INTERVAL, first=10)
 
+    # OmniMindFlow welcome funnel (/start ch|desc|pin + profile menu) — hosted here because
+    # one token can have only one poller. Fail-soft: the bot runs unchanged if it can't load.
+    try:
+        import omf_funnel_hook
+        omf_funnel_hook.install(app, os.environ.get("OMF_FUNNEL_BOT_USERNAME", "aigclub_bot"))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("OMF funnel hook not installed: %s", exc)
+
     print("Bot running. Press Ctrl+C to stop.")
     app.run_polling(
         drop_pending_updates=True,
