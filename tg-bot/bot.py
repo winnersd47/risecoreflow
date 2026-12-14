@@ -1,6 +1,6 @@
 """AIGrowth Unified Telegram Bot — manages OmniMindFlow + WinExtraFlow.
 
-One bot (@AIgrowthsbot) publishes to all channels:
+One bot (@aigclub_bot) publishes to all channels:
 - OmniMindFlow: Profiles channel + VIP channel
 - WinExtraFlow: Signals channel + VIP channel
 - Shared: AI Growth Club (auto-forward by #repost #aigc)
@@ -139,14 +139,14 @@ _inline_sessions: dict[str, tuple[str, str]] = {}
 
 # ═══ OMNIMINDFLOW CONTENT (Wave 1) ═══════════════════════════════════════════
 OMF_WAVE = {
-    1: "We counted.\n\nThe average professional spends 2.5 hours a day on routine they could have stopped doing long ago.\n\nWe created OmniMindFlow -- an AI operating system for people tired of working for their tools instead of having tools work for them.\n\nNot another task manager. Not another AI chat.\n\nA work OS -- tailored to your profession.\n\nSubscribe. First content in 2 days.\n\nWhat's your profession? Comment below.\n\n-> omnimindflow.com\n\n#repost #aigc #omnimindflow",
-    3: "Code review takes 1.5 hours/day for the average developer.\n\nWhat OmniMindFlow AI does in 30 seconds:\n\n- Reads diff, highlights risks\n- Checks code style compliance\n- Finds potential bugs by patterns\n- Drafts PR comments\n- Suggests branch names\n\nYou keep the human judgment.\nDelegate the rest.\n\nTry Developer profile free 7 days ->\nomnimindflow.com/profile/developer\n\n#repost #aigc #omnimindflow",
-    5: "Quick question:\n\nHow much time do you spend daily on routine -- status updates, switching tools, manual info gathering?\n\n- Under 30 min\n- 30-60 min\n- 1-2 hours\n- 2+ hours\n\nResults in 2 days.\n\n#repost #aigc",
-    7: "A typical founder's day:\n\n08:30 standup\n10:00 investor call\n11:30 bug triage\n13:00 sales\n15:00 1:1 with CTO\n16:30 pitch deck fixes\n18:00 board update\n20:00 metrics nobody checked\n\nBetween this -- 47 Slack messages.\n\nThe problem isn't time management.\nThe problem is no operating system.\n\nFounder OS in OmniMindFlow:\nOne place. Every morning.\n\n-> omnimindflow.com\n\n#repost #aigc #omnimindflow",
-    9: "Roadmap lies.\n\nNot because the PM plans badly.\nBecause roadmaps are built on assumptions that reality constantly disproves.\n\nIn OmniMindFlow, the PM profile is built on hypotheses, not wishful thinking:\n\n- Each roadmap item = hypothesis with metric\n- Tasks module shows real team velocity\n- AI updates forecast based on facts\n\nTry PM profile free ->\nomnimindflow.com/profile/product-manager\n\n#repost #aigc #omnimindflow",
-    12: "Poll results: you spend on routine\n\n73% of you spend more than 1 hour daily.\n\nWhat eats this time:\n1. Gathering status from sources -- 35 min\n2. Writing updates manually -- 25 min\n3. Switching between tools -- 20 min\n4. Searching for info -- 18 min\n\nTotal: 98 minutes. Every day.\n\nAll of this is automatable. Fully.\n\n#repost #aigc #omnimindflow",
-    14: "Founder OS: what a work morning looks like\n\n06:45. Open OmniMindFlow.\n\nFlow Score: 74\n2 critical alerts\n18 new messages, 3 need response now\n4 meetings, first in 2 hours\n7 tasks today\n\nAI brief: 'Team closed 12 tasks yesterday. Blocker from Anton needs your decision. Investor wrote at 23:00 -- neutral tone. Recommend reply before noon.'\n\n3 decisions made before first coffee.\n\n-> omnimindflow.com\n\n#repost #aigc #omnimindflow",
-    28: "Last month:\n- Platform launched\n- Most popular profiles: Developer, PM, Founder\n\nToday is the last day for 7 free days with no limits.\n\nFull access to your profile.\nAll modules, AI assistant, quests, analytics.\n\nAfter -- from $19/month.\nNow -- free.\n\n-> omnimindflow.com\n\n#repost #aigc #omnimindflow",
+    1: "Рутина съедает рабочий день: статусы, переключение между сервисами, ручной сбор информации.\n\nМы сделали OmniMindFlow -- AI-платформу, которая подстраивается под вашу профессию, а не заставляет подстраиваться вас.\n\nНе очередной таск-менеджер и не очередной чат с ИИ, а рабочее пространство со своими инструментами для вашей роли.\n\nПодпишитесь. Первый разбор -- через пару дней.\n\nКто вы по профессии? Напишите в комментариях.\n\n-> omnimind.agc-flow.online\n\n#repost #aigc #omnimindflow",
+    3: "Код-ревью отнимает у разработчика заметную часть дня.\n\nЧто делает AI-профиль «Разработчик» в OmniMindFlow:\n\n- читает diff и подсвечивает риски\n- проверяет соответствие стилю\n- ищет типовые ошибки\n- набрасывает комментарии к PR\n- предлагает названия веток\n\nРешение остаётся за вами. Рутину можно делегировать.\n\nПопробуйте 7 дней бесплатно ->\nomnimind.agc-flow.online\n\n#repost #aigc #omnimindflow",
+    5: "Быстрый вопрос:\n\nСколько времени в день уходит на рутину -- статусы, переключение между инструментами, ручной сбор информации?\n\n- до 30 минут\n- 30-60 минут\n- 1-2 часа\n- больше 2 часов\n\nОтвечайте в комментариях.\n\n#repost #aigc",
+    7: "Типичный день основателя:\n\n08:30 стендап\n10:00 звонок с инвестором\n11:30 разбор багов\n13:00 продажи\n15:00 1:1 с CTO\n16:30 правки в питч-деке\n18:00 апдейт для совета\n\nИ между всем этим -- десятки сообщений в мессенджерах.\n\nПроблема не в тайм-менеджменте. Проблема в том, что нет единой операционной системы работы.\n\nПрофиль «Основатель» в OmniMindFlow: одно место, с которого начинается утро.\n\n-> omnimind.agc-flow.online\n\n#repost #aigc #omnimindflow",
+    9: "Роадмапы врут.\n\nНе потому что продакт плохо планирует, а потому что они строятся на допущениях, которые реальность регулярно опровергает.\n\nПрофиль «Менеджер» в OmniMindFlow работает с гипотезами, а не с надеждами:\n\n- каждый пункт роадмапа -- гипотеза с метрикой\n- модуль задач показывает реальную скорость команды\n- AI пересчитывает прогноз по фактам\n\nПопробуйте 7 дней бесплатно ->\nomnimind.agc-flow.online\n\n#repost #aigc #omnimindflow",
+    12: "Куда уходит рабочее время:\n\n1. Сбор статусов из разных источников\n2. Ручное написание апдейтов\n3. Переключение между инструментами\n4. Поиск нужной информации\n\nВсё это хорошо поддаётся автоматизации.\n\nВ OmniMindFlow у каждой профессии свой набор инструментов: AI-ассистент, шаблоны, документы, аналитика.\n\nВыберите профиль и посмотрите сами ->\nomnimind.agc-flow.online\n\n#repost #aigc #omnimindflow",
+    14: "Рабочее утро с OmniMindFlow:\n\nОткрываете платформу -- и видите то, что требует внимания первым: задачи на сегодня, сообщения, которые ждут ответа, ближайшие встречи.\n\nAI-ассистент собирает краткую сводку по вашей роли, чтобы решения принимались до первого кофе, а не после трёх часов разбора почты.\n\n-> omnimind.agc-flow.online\n\n#repost #aigc #omnimindflow",
+    28: "Что у нас нового:\n\n- платформа работает и доступна по ссылке\n- профили под разные профессии: от разработчика и менеджера до юриста и бухгалтера\n- общее пространство для команд: можно передавать задачи коллеге прямо из результата\n\nКаждый профиль можно попробовать 7 дней бесплатно. Актуальные цены -- на сайте.\n\n-> omnimind.agc-flow.online\n\n#repost #aigc #omnimindflow",
 }
 
 
@@ -1011,6 +1011,7 @@ async def cmd_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "/omf {day} — опубликовать OMF пост\n"
             "/wef {day} — опубликовать WEF пост\n"
             "/omf_schedule, /wef_schedule — планы контента\n"
+            "/remind когда текст, /reminders, /unremind N — личные напоминания\n"
             "/custom omf|wef {текст} — произвольный пост\n"
             "/test — тест всех каналов\n"
             "/channels — ID всех каналов\n"
@@ -2124,7 +2125,7 @@ async def auto_forward(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def inline_query_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """Handle @AIgrowthsbot <project> <question> inline queries in group chats.
+    """Handle @aigclub_bot <project> <question> inline queries in group chats.
 
     Nothing is posted to the group chat. Instead a "Answer privately →" button
     redirects the user to the bot DM via a short-lived token that carries the
@@ -2266,6 +2267,13 @@ def main():
         omf_funnel_hook.install(app, os.environ.get("OMF_FUNNEL_BOT_USERNAME", "aigclub_bot"))
     except Exception as exc:  # noqa: BLE001
         logger.warning("OMF funnel hook not installed: %s", exc)
+
+    # Owner-only daily digest + /remind (private chat, no channel posts).
+    try:
+        import reminders_hook
+        reminders_hook.install(app, ADMIN_IDS)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Reminders hook not installed: %s", exc)
 
     print("Bot running. Press Ctrl+C to stop.")
     app.run_polling(

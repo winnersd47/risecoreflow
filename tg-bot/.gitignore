@@ -4,3 +4,4 @@ __pycache__/
 *.pyc
 
 omf_funnel_state.json
+reminders_state.json
