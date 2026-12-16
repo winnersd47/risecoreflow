@@ -33,7 +33,8 @@ import time
 import urllib.request
 from datetime import datetime, timedelta
 
-from telegram.ext import MessageHandler, filters
+import group_tips
+from telegram.ext import CommandHandler, MessageHandler, filters
 
 log = logging.getLogger("group_watch")
 
@@ -51,6 +52,11 @@ TOPICS = {
 REPORT_HOUR = int(os.environ.get("GW_REPORT_HOUR", "17") or 17)
 REPLIES_PER_HOUR = int(os.environ.get("GW_REPLIES_PER_HOUR", "4") or 4)
 TOPIC_COOLDOWN_MIN = 15
+TIP_HOUR = int(os.environ.get("GW_TIP_HOUR", "12") or 12)
+TIP_LAST_HOUR = 20
+TIP_QUIET_MIN = 45
+_TIPS_OFF = re.compile(r"(без|не надо|хватит|отключи|убери)\s+(всех\s+)?совет", re.I)
+_TIPS_ON = re.compile(r"(включи|верни|можно)\s+совет", re.I)
 TOPIC_STAT_HOUR = int(os.environ.get("GW_TOPIC_STAT_HOUR", "10") or 10)
 RETENTION_DAYS = 30
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434/api/chat")
@@ -270,7 +276,23 @@ def _make_handler(admin_ids):
         if not msg or not update.effective_chat or update.effective_chat.id != GROUP_ID:
             return
         topic = msg.message_thread_id or 1
-        if topic not in TOPICS:                       # personal / other topics: never touched
+        if topic not in TOPICS:
+            # Personal / other topics: content is never stored or logged. Only (a) a bare activity
+            # timestamp so tips do not interrupt a live conversation, and (b) the opt-out phrase
+            # when the message is addressed to the bot (checked in memory, then dropped).
+            if topic in group_tips.TIPS:
+                st0 = _load()
+                st0.setdefault("activity", {})[str(topic)] = time.time()
+                t0 = (msg.text or "").lower()
+                uname = (context.bot.username or "").lower()
+                if uname and f"@{uname}" in t0:
+                    if _TIPS_OFF.search(t0):
+                        st0["tips_off"] = True
+                        await msg.reply_text("🤖 Хорошо, советов больше не будет. Захочешь вернуть — напиши «@%s включи советы»." % context.bot.username)
+                    elif _TIPS_ON.search(t0):
+                        st0["tips_off"] = False
+                        await msg.reply_text("🤖 Вернул. Буду писать редко и по делу.")
+                _save(st0)
             return
         user = update.effective_user
         if not user or user.is_bot:
@@ -377,7 +399,8 @@ def build_report(rows: list[dict], backlog: list[dict], gaps: list[str], since: 
     if acts:
         reacts = sum(1 for a in acts if a["bot_action"].get("reaction"))
         replies = [a for a in acts if a["bot_action"].get("reply")]
-        lines.append(f"\n<b>Что сделал бот</b>: реакций {reacts}, ответов {len(replies)}, в бэклог {sum(1 for a in acts if a['bot_action'].get('backlog'))}")
+        tips = sum(1 for a in acts if a["bot_action"].get("tip"))
+        lines.append(f"\n<b>Что сделал бот</b>: советов {tips}, реакций {reacts}, ответов {len(replies)}, в бэклог {sum(1 for a in acts if a['bot_action'].get('backlog'))}")
         for a in replies[:6]:
             lines.append(f"• {a['bot_action']['reply'][:140]}")
         hand = sum(1 for a in replies if a["bot_action"].get("handoff"))
@@ -410,6 +433,16 @@ def _make_job(admin_ids):
                 _prune(now)
             except Exception as e:  # noqa: BLE001 — retry next tick
                 log.warning("report send failed: %s", type(e).__name__)
+        if TIP_HOUR <= now.hour <= TIP_LAST_HOUR and st.get("last_tip") != today:
+            picked = group_tips.pick(st, time.time(), TIP_QUIET_MIN, now.weekday(), st.get("activity", {}))
+            if picked:
+                try:
+                    await context.bot.send_message(GROUP_ID, picked[1], message_thread_id=picked[0], parse_mode="HTML",
+                                                   disable_web_page_preview=True)
+                    st["last_tip"] = today
+                    _append(LOG, {"ts": now.isoformat(timespec="seconds"), "topic": picked[0], "bot_action": {"tip": True}})
+                except Exception as e:  # noqa: BLE001
+                    log.warning("tip send failed: %s", type(e).__name__)
         if now.hour >= TOPIC_STAT_HOUR and st.get("last_topic_stat") != today:
             line = await asyncio.to_thread(topics_line)
             if line:
@@ -439,6 +472,18 @@ def install(app, admin_ids) -> bool:
                 pass
         st["heartbeat"] = datetime.now().isoformat(timespec="seconds")
         _save(st)
+        async def cmd_tips(update, context):
+            u = update.effective_user
+            if not u or u.id not in admin_ids or update.effective_chat.type != "private":
+                return
+            arg = (context.args[0].lower() if context.args else "")
+            st1 = _load()
+            if arg in ("on", "off"):
+                st1["tips_off"] = arg == "off"
+                _save(st1)
+            await update.message.reply_text("Советы в группе: " + ("выключены" if st1.get("tips_off") else "включены")
+                                            + f" (пн/ср/пт в {TIP_HOUR}:00, не чаще раза в день). /tips on | off")
+        app.add_handler(CommandHandler("tips", cmd_tips))
         app.add_handler(MessageHandler(filters.Chat(GROUP_ID) & ~filters.StatusUpdate.ALL, _make_handler(admin_ids)), group=7)
         app.job_queue.run_repeating(_make_job(admin_ids), interval=60, first=30, name="group_watch")
         log.info("Group watch active (%d OMF topics, report %02d:00, replies <=%d/h)", len(TOPICS), REPORT_HOUR, REPLIES_PER_HOUR)
