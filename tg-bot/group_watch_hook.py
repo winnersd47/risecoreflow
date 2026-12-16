@@ -55,6 +55,8 @@ TOPIC_COOLDOWN_MIN = 5
 TIP_HOUR = int(os.environ.get("GW_TIP_HOUR", "12") or 12)
 TIP_LAST_HOUR = 20
 TIP_QUIET_MIN = 45
+# Topics where the customer asked for no reactions, replies or tips ("комменты пишу только я"); photos are still saved.
+QUIET_TOPICS = {int(x) for x in os.environ.get("GW_QUIET_TOPICS", "772").replace(" ", "").split(",") if x.isdigit()}
 _TIPS_OFF = re.compile(r"(без|не надо|хватит|отключи|убери)\s+(всех\s+)?совет", re.I)
 _TIPS_ON = re.compile(r"(включи|верни|можно)\s+совет", re.I)
 TOPIC_STAT_HOUR = int(os.environ.get("GW_TOPIC_STAT_HOUR", "10") or 10)
@@ -403,12 +405,12 @@ def _make_handler(admin_ids):
             asked_v = bool((un_v and f"@{un_v}" in cap_v) or "?" in cap_v or (
                 msg.reply_to_message and msg.reply_to_message.from_user
                 and msg.reply_to_message.from_user.id == context.bot.id))
-            if ppath and update.effective_user.id not in admin_ids and not asked_v:
+            if ppath and update.effective_user.id not in admin_ids and not asked_v and topic not in QUIET_TOPICS:
                 try:
                     await msg.set_reaction("👀")
                 except Exception as e:  # noqa: BLE001
                     log.warning("reaction failed: %s", type(e).__name__)
-            if (VISION_ON and ppath and asked_v and first_of_album and update.effective_user.id not in admin_ids
+            if (VISION_ON and ppath and asked_v and topic not in QUIET_TOPICS and first_of_album and update.effective_user.id not in admin_ids
                     and not st_v.get("tips_off") and _may_reply(st_v, topic, time.time())):
                 if msg.media_group_id:
                     st_v["last_album"] = msg.media_group_id
@@ -443,6 +445,8 @@ def _make_handler(admin_ids):
             # classified in memory only; nothing about its content is stored.
             u0 = update.effective_user
             t1 = (msg.text or msg.caption or "").strip()
+            if topic in QUIET_TOPICS:
+                return
             if u0 and not u0.is_bot and u0.id not in admin_ids and t1:
                 c1 = classify(t1)
                 uname1 = (context.bot.username or "").lower()
@@ -626,6 +630,7 @@ def _make_job(admin_ids):
             except Exception as e:  # noqa: BLE001 — retry next tick
                 log.warning("report send failed: %s", type(e).__name__)
         if TIP_HOUR <= now.hour <= TIP_LAST_HOUR and st.get("last_tip") != today:
+            st["quiet_topics"] = sorted(QUIET_TOPICS)
             picked = group_tips.pick(st, time.time(), TIP_QUIET_MIN, now.weekday(), st.get("activity", {}))
             if picked:
                 try:

@@ -87,6 +87,8 @@ def pick(state: dict, now_ts: float, quiet_min: int, weekday: int, topics_active
     rot = state.get("tip_rot", 0)
     for step in range(len(ROTATION)):
         topic = ROTATION[(rot + step) % len(ROTATION)]
+        if topic in state.get("quiet_topics", []):
+            continue                                          # the owner of the topic asked the bot to stay silent
         if now_ts - float(topics_active.get(str(topic), 0)) < quiet_min * 60:
             continue                                          # people are talking there right now
         label, health, tips = TIPS[topic]
