@@ -24,6 +24,7 @@ Fail-soft: install() never raises; a failure here cannot stop the rest of the bo
 from __future__ import annotations
 
 import asyncio
+import html
 import json
 import logging
 import os
@@ -50,6 +51,7 @@ TOPICS = {
 REPORT_HOUR = int(os.environ.get("GW_REPORT_HOUR", "17") or 17)
 REPLIES_PER_HOUR = int(os.environ.get("GW_REPLIES_PER_HOUR", "4") or 4)
 TOPIC_COOLDOWN_MIN = 15
+TOPIC_STAT_HOUR = int(os.environ.get("GW_TOPIC_STAT_HOUR", "10") or 10)
 RETENTION_DAYS = 30
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434/api/chat")
 OLLAMA_MODEL = os.environ.get("GW_MODEL", "qwen2.5:7b")
@@ -172,6 +174,80 @@ def _ask_llm(question: str, context: list[str]) -> str | None:
     return None
 
 
+# ── tools the customer can ask the bot for (read-only, via the owner's Telethon session) ─────────
+import subprocess  # noqa: E402
+
+TOOLS_SCRIPT = os.environ.get("GW_TOOLS_SCRIPT") or os.path.normpath(
+    os.path.join(HERE, "..", "..", "OmniMindFlow", "backend", "scripts", "group_tools.py"))
+TOPIC_LIMIT = int(os.environ.get("GW_TOPIC_LIMIT", "40") or 40)
+_ASK_COUNT = re.compile(r"(сколько|посчита|подсчит|количеств).{0,30}\bтем", re.I | re.S)
+_ASK_SEARCH = re.compile(r"\bнайд", re.I)
+
+
+def _run_tool(*args: str) -> dict | None:
+    if not os.path.exists(TOOLS_SCRIPT):
+        return None
+    try:
+        r = subprocess.run(["py", "-3.13", "-X", "utf8", TOOLS_SCRIPT, *args], capture_output=True, text=True,
+                           encoding="utf-8", timeout=120, cwd=os.path.dirname(os.path.dirname(TOOLS_SCRIPT)))
+        out = json.loads((r.stdout or "").strip().splitlines()[-1])
+        return None if "error" in out else out
+    except Exception as e:  # noqa: BLE001
+        log.warning("tool failed: %s", type(e).__name__)
+        return None
+
+
+def _phrases(text: str) -> list[str]:
+    found = re.findall(r"^\s*[\-•–]\s*(.{3,60}?)\s*$", text, re.M)
+    found += re.findall(r"[«\"“](.{3,60}?)[»\"”]", text)
+    if not found:
+        m = re.search(r"словосочетани\w*\s*[:\-]\s*(.{3,60})", text, re.I)
+        found = [m.group(1).strip()] if m else []
+    out: list[str] = []
+    for f in found:
+        f = f.strip(" .;")
+        if f and f.lower() not in {x.lower() for x in out}:
+            out.append(f)
+    return out[:3]
+
+
+def topics_line() -> str | None:
+    d = _run_tool("topics")
+    if not d:
+        return None
+    n = d["count"]
+    left = max(TOPIC_LIMIT - n, 0)
+    return f"Тем в сообществе: {n}. До {TOPIC_LIMIT} не хватает: {left}." if left else f"Тем в сообществе: {n}. Планка в {TOPIC_LIMIT} достигнута 🎉"
+
+
+def search_answer(phrases: list[str]) -> str | None:
+    lines = []
+    for ph in phrases:
+        d = _run_tool("search", ph)
+        if d is None:
+            return None
+        hits = d["hits"]
+        if not hits:
+            lines.append(f"«{html.escape(ph)}»: нигде не встречается.")
+        else:
+            lines.append(f"«{html.escape(ph)}» нашёл в темах: " + ", ".join(
+                f'<a href="https://t.me/c/{str(GROUP_ID)[4:]}/{h["topic"]}">{html.escape(h["title"])}</a> ({h["n"]})' for h in hits))
+    return "\n".join(lines) if lines else None
+
+
+def tool_reply(text: str) -> str | None:
+    """Answer 'count topics' / 'find phrase' requests addressed to the bot; None = not a tool request."""
+    if _ASK_COUNT.search(text):
+        t = topics_line()
+        return ("🤖 " + t) if t else None
+    if _ASK_SEARCH.search(text):
+        ph = _phrases(text)
+        if ph:
+            a = search_answer(ph)
+            return ("🤖 " + a) if a else None
+    return None
+
+
 # ── rate limiting ─────────────────────────────────────────────────────────────
 def _may_reply(st: dict, topic: int, now: float) -> bool:
     hist = [t for t in st.get("reply_times", []) if now - t < 3600]
@@ -233,8 +309,14 @@ def _make_handler(admin_ids):
         if c["numbered_task"] and _may_reply(st, topic, now):
             _append(BACKLOG, {"ts": rec["ts"], "topic": TOPICS[topic], "msg_id": msg.message_id, "title": _title(text),
                               "deadline": c["deadline"], "status": "new", "from": rec["from"]})
-            reply_text = f"🤖 Принято! Закинул в бэклог: «{_title(text)}». Сроки скажет Виктор, когда прикинет."
+            reply_text = f"🤖 Принято! Закинул в бэклог: «{html.escape(_title(text))}». Сроки скажет Виктор, когда прикинет."
             did["backlog"] = True
+        elif addressed and (_ASK_COUNT.search(text) or (_ASK_SEARCH.search(text) and _phrases(text))):
+            ans = await asyncio.to_thread(tool_reply, text)
+            reply_text = ans or "🤖 Не получилось сейчас, повторю чуть позже — Виктору передал 👌"
+            did["tool"] = bool(ans)
+            if not ans:
+                did["handoff"] = True
         elif addressed and c["question"] and _may_reply(st, topic, now):
             # A 7B local model invents promises and claims actions nobody took ("спросил у Виктора"),
             # so by default the bot only acknowledges and hands the question to the owner (it shows up
@@ -243,12 +325,12 @@ def _make_handler(admin_ids):
             if USE_LLM:
                 ctx = [f"{r['from']}: {r['text'][:200]}" for r in _read(LOG) if r.get("topic") == topic and r.get("text")]
                 ans = await asyncio.to_thread(_ask_llm, text, ctx)
-            reply_text = ("🤖 " + ans) if ans else "🤖 Принял вопрос, передам Виктору 👌"
+            reply_text = ("🤖 " + html.escape(ans)) if ans else "🤖 Принял вопрос, передам Виктору 👌"
             did["handoff"] = True
             did["llm"] = bool(ans)
         if reply_text:
             try:
-                await msg.reply_text(reply_text)
+                await msg.reply_text(reply_text, parse_mode="HTML", disable_web_page_preview=True)
                 _mark_reply(st, topic, now)
                 did["reply"] = reply_text[:300]
             except Exception as e:  # noqa: BLE001
@@ -328,6 +410,14 @@ def _make_job(admin_ids):
                 _prune(now)
             except Exception as e:  # noqa: BLE001 — retry next tick
                 log.warning("report send failed: %s", type(e).__name__)
+        if now.hour >= TOPIC_STAT_HOUR and st.get("last_topic_stat") != today:
+            line = await asyncio.to_thread(topics_line)
+            if line:
+                try:
+                    await context.bot.send_message(GROUP_ID, "🤖 " + line, message_thread_id=922)
+                    st["last_topic_stat"] = today
+                except Exception as e:  # noqa: BLE001
+                    log.warning("topic stat send failed: %s", type(e).__name__)
         _save(st)
 
     return tick

@@ -2240,6 +2240,10 @@ def main():
 
     # Guide: respond to help-seeking phrases
     async def _guide_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        # The guide is a template for 1:1 chats. It must never be posted into groups
+        # (it fired on the word "инструкция" in a shared workspace group).
+        if not update.effective_chat or update.effective_chat.type != "private":
+            return
         text = (update.message.text or "").lower()
         if any(kw in text for kw in _GUIDE_KEYWORDS):
             await update.message.reply_text(_guide_text(), parse_mode="HTML")
@@ -2248,6 +2252,11 @@ def main():
 
     # Catch-all: log any unhandled message for debugging
     async def _debug_catch_all(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        # Never write the content of group messages to the log (other people's chats).
+        chat = update.effective_chat
+        if chat and chat.type != "private":
+            logger.info("UNHANDLED update in %s chat %s", chat.type, chat.id)
+            return
         logger.info("UNHANDLED update from %s: %s", update.effective_user, update)
 
     app.add_handler(MessageHandler(filters.ALL, _debug_catch_all))
