@@ -103,7 +103,8 @@ _COMPLAINT = re.compile(r"(негодует|не нра|не нравится|х
 _IDEA = re.compile(r"\b(идея|а что если|можно сделать|предлагаю|давай сделаем)\b", re.I)
 _DEADLINE = re.compile(r"(?:дедлайн|срок)\s*[:\-]?\s*([^\n]{3,60})", re.I)
 _DATE = re.compile(r"\b(\d{1,2}\.\d{1,2}(?:\.\d{2,4})?)(?:\s*(?:в|,)?\s*(\d{1,2}:\d{2}))?")
-_OWNER_PING = re.compile(r"winnersd95|виктор|заказчик негодует", re.I)
+_OWNER_HANDLE = re.escape(os.environ.get("GW_OWNER_HANDLE", "").strip().lstrip("@"))   # owner's @username lives in .env, not in the public repo
+_OWNER_PING = re.compile("|".join(x for x in (_OWNER_HANDLE, "виктор", "заказчик негодует") if x), re.I)
 
 
 def classify(text: str) -> dict:
