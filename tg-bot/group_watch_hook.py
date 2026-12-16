@@ -56,7 +56,7 @@ TIP_HOUR = int(os.environ.get("GW_TIP_HOUR", "12") or 12)
 TIP_LAST_HOUR = 20
 TIP_QUIET_MIN = 45
 # Topics where the customer asked for no reactions, replies or tips ("комменты пишу только я"); photos are still saved.
-QUIET_TOPICS = {int(x) for x in os.environ.get("GW_QUIET_TOPICS", "772").replace(" ", "").split(",") if x.isdigit()}
+QUIET_TOPICS = {int(x) for x in os.environ.get("GW_QUIET_TOPICS", "772,1160").replace(" ", "").split(",") if x.isdigit()}
 _TIPS_OFF = re.compile(r"(без|не надо|хватит|отключи|убери)\s+(всех\s+)?совет", re.I)
 _TIPS_ON = re.compile(r"(включи|верни|можно)\s+совет", re.I)
 TOPIC_STAT_HOUR = int(os.environ.get("GW_TOPIC_STAT_HOUR", "10") or 10)
