@@ -322,6 +322,32 @@ def tool_reply(text: str) -> str | None:
     return None
 
 
+# ── «Требование: …» → copy into the right project's request topic ─────────────────────────────
+_REQ = re.compile(r"^\s*(#?\s*требовани[ея]|#req)\b[:\s-]*", re.I)
+_ROUTES = [   # (regex over the text, request topic id, label)
+    (re.compile(r"omf|omnimind|профил|генератор|канал бот|бот\b", re.I), 697, "OMF_запросы"),
+    (re.compile(r"diz|дизайн|ремонт|павлин|закупк|референс|квартир", re.I), 667, "DIZ_запросы"),
+    (re.compile(r"плz|платформ|\bz\b|телеграм|тг\b|баг", re.I), 539, "ПЛZ_бэклог"),
+    (re.compile(r"live|быт|здоров|сон\b|еда|витамин|питом|кошк", re.I), 715, "Live_запросы"),
+]
+
+
+_EXPLICIT = [   # an explicit project name beats keyword guessing
+    (re.compile(r"\b(omf|omnimindflow)\b", re.I), 697, "OMF_запросы"),
+    (re.compile(r"\bdiz\b|павлин", re.I), 667, "DIZ_запросы"),
+    (re.compile(r"плz|\bz-?платформ", re.I), 539, "ПЛZ_бэклог"),
+    (re.compile(r"\blive\b", re.I), 715, "Live_запросы"),
+]
+
+
+def route_requirement(text: str) -> tuple[int, str] | None:
+    body = _REQ.sub("", text, count=1)
+    for rx, tid, label in _EXPLICIT + _ROUTES:
+        if rx.search(body):
+            return tid, label
+    return None
+
+
 # ── rate limiting ─────────────────────────────────────────────────────────────
 def _may_reply(st: dict, topic: int, now: float) -> bool:
     hist = [t for t in st.get("reply_times", []) if now - t < 3600]
@@ -344,6 +370,29 @@ def _make_handler(admin_ids):
         if not msg or not update.effective_chat or update.effective_chat.id != GROUP_ID:
             return
         topic = msg.message_thread_id or 1
+        rq_text = (msg.text or "").strip()
+        if (rq_text and _REQ.match(rq_text) and update.effective_user and not update.effective_user.is_bot
+                and update.effective_user.id not in admin_ids):
+            body = _REQ.sub("", rq_text, count=1).strip()
+            dest = route_requirement(rq_text)
+            if not body:
+                await msg.reply_text("🤖 Напиши требование после слова «Требование:», и я отправлю его в нужную тему.")
+            elif not dest:
+                await msg.reply_text("🤖 К какому проекту это относится: OMF, DIZ, Live или ПЛZ? Добавь название в начало, и я отправлю в нужную тему.")
+            elif dest[0] == topic:
+                await msg.reply_text("🤖 Требование уже лежит в нужной теме 👌")
+            else:
+                link = f"https://t.me/c/{str(GROUP_ID)[4:]}/{topic}/{msg.message_id}" if str(GROUP_ID).startswith("-100") else ""
+                try:
+                    await context.bot.send_message(GROUP_ID, "📌 <b>Требование</b>\n" + html.escape(body[:1500])
+                                                   + (f"\n\n<a href=\"{link}\">исходное сообщение</a>" if link else ""),
+                                                   message_thread_id=dest[0], parse_mode="HTML", disable_web_page_preview=True)
+                    await msg.reply_text(f"🤖 Положил в «{dest[1]}» ✅")
+                    _append(LOG, {"ts": datetime.now().isoformat(timespec="seconds"), "topic": topic, "re": msg.message_id,
+                                  "bot_action": {"routed": dest[1]}})
+                except Exception as e:  # noqa: BLE001
+                    log.warning("route failed: %s", type(e).__name__)
+            return
         if msg.photo and update.effective_user and not update.effective_user.is_bot:
             ppath = await _save_photo(msg, topic, update.effective_user, context)
             st_v = _load()
