@@ -3,8 +3,12 @@ import { cookies } from "next/headers";
 import crypto from "crypto";
 import authUsers from "../data/auth-users.json";
 
+// A hard-coded fallback in a public repo would let anyone forge sessions, so production must set JWT_SECRET.
+if (!process.env.JWT_SECRET && process.env.NODE_ENV === "production") {
+  throw new Error("JWT_SECRET is not set");
+}
 const JWT_SECRET = new TextEncoder().encode(
-  process.env.JWT_SECRET ?? "risecoreflow-dev-secret-32chars!!"
+  process.env.JWT_SECRET ?? "dev-only-insecure-secret"
 );
 
 // ─── Token ────────────────────────────────────────────────────────────────────

@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { jwtVerify } from "jose";
 
+// A hard-coded fallback in a public repo would let anyone forge sessions, so production must set JWT_SECRET.
+if (!process.env.JWT_SECRET && process.env.NODE_ENV === "production") {
+  throw new Error("JWT_SECRET is not set");
+}
 const JWT_SECRET = new TextEncoder().encode(
-  process.env.JWT_SECRET ?? "risecoreflow-dev-secret-32chars!!"
+  process.env.JWT_SECRET ?? "dev-only-insecure-secret"
 );
 
 // Pages that require auth
