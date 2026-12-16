@@ -50,8 +50,8 @@ TOPICS = {
     101: "OMF_Бэклог", 240: "OMF", 571: "OMF_ДВЕсти", 697: "OMF_запросы", 922: "OMF_основа основ",
 }
 REPORT_HOUR = int(os.environ.get("GW_REPORT_HOUR", "17") or 17)
-REPLIES_PER_HOUR = int(os.environ.get("GW_REPLIES_PER_HOUR", "4") or 4)
-TOPIC_COOLDOWN_MIN = 15
+REPLIES_PER_HOUR = int(os.environ.get("GW_REPLIES_PER_HOUR", "12") or 12)
+TOPIC_COOLDOWN_MIN = 5
 TIP_HOUR = int(os.environ.get("GW_TIP_HOUR", "12") or 12)
 TIP_LAST_HOUR = 20
 TIP_QUIET_MIN = 45
@@ -75,7 +75,7 @@ def _topic_title(topic: int) -> str:
         return TOPICS.get(topic) or f"topic_{topic}"
 
 
-async def _save_photo(msg, topic: int, user, context) -> None:
+async def _save_photo(msg, topic: int, user, context) -> str | None:
     try:
         folder = os.path.join(MEDIA_DIR, re.sub(r"[^\w\-]+", "_", _topic_title(topic), flags=re.U).strip("_")[:50] or "topic")
         os.makedirs(folder, exist_ok=True)
@@ -90,8 +90,10 @@ async def _save_photo(msg, topic: int, user, context) -> None:
             "id": msg.message_id, "topic": _topic_title(topic), "date": datetime.now().strftime("%Y-%m-%d %H:%M"),
             "from": user.first_name or "?", "caption": (msg.caption or "")[:400], "reply_to_text": ctx,
             "file": os.path.relpath(path, MEDIA_DIR)})
+        return path
     except Exception as e:  # noqa: BLE001
         log.warning("photo save failed: %s", type(e).__name__)
+        return None
 
 
 # ── classification ───────────────────────────────────────────────────────────
@@ -211,6 +213,41 @@ def _ask_llm(question: str, context: list[str]) -> str | None:
     return None
 
 
+# ── photo replies (local vision model) ────────────────────────────────────────────────────────
+VISION_ON = os.environ.get("GW_VISION", "0") == "1"
+VISION_MODEL = os.environ.get("GW_VISION_MODEL", "qwen2.5vl:7b")
+_VIS_SKIP = re.compile(r"\bSKIP\b")
+_VIS_BAD = re.compile(r"(диагноз|вылеч|точно (болен|больн)|\d[\d\s]*(₽|руб))", re.I)
+
+
+def _describe_photo(path: str, caption: str, ctx: str, topic_label: str) -> str | None:
+    """One short, useful remark about a photo, or None (people/faces, unclear, unsafe wording)."""
+    import base64
+    system = (
+        "Ты — бот в рабочей группе, пишешь по-русски, коротко (1–3 предложения, до 350 знаков), на «ты», "
+        "тепло и по-дружески, одна эмодзи максимум. Тебе показали фото. Скажи, что на нём, и дай ОДИН "
+        "конкретный полезный совет или замечание по делу (дизайн, ремонт, покупка, безопасность, текст на "
+        "скриншоте). Правила: не называй цены и характеристики, которых не видно на фото; не ставь диагнозов "
+        "и не давай лечения; ничего не обещай и не называй сроков; если на фото человек или лицо — ответь "
+        "ровно одним словом SKIP; если смысл фото неясен — ответь ровно SKIP."
+    )
+    user = f"Тема: {topic_label}\n" + (f"Подпись: {caption}\n" if caption else "") + (f"Это ответ на: {ctx}\n" if ctx else "")
+    with open(path, "rb") as f:
+        img = base64.b64encode(f.read()).decode()
+    body = json.dumps({"model": VISION_MODEL, "stream": False, "keep_alive": "2m", "options": {"temperature": 0.2},
+                       "messages": [{"role": "system", "content": system},
+                                    {"role": "user", "content": user, "images": [img]}]}).encode()
+    try:
+        req = urllib.request.Request(OLLAMA_URL, body, {"Content-Type": "application/json"})
+        out = json.load(urllib.request.urlopen(req, timeout=240))["message"]["content"].strip()
+    except Exception as e:  # noqa: BLE001
+        log.warning("vision failed: %s", type(e).__name__)
+        return None
+    if not out or _VIS_SKIP.search(out) or _FOREIGN.search(out) or _PROMISE.search(out) or _VIS_BAD.search(out):
+        return None
+    return out if 20 <= len(out) <= 600 else None
+
+
 # ── tools the customer can ask the bot for (read-only, via the owner's Telethon session) ─────────
 import subprocess  # noqa: E402
 
@@ -308,7 +345,32 @@ def _make_handler(admin_ids):
             return
         topic = msg.message_thread_id or 1
         if msg.photo and update.effective_user and not update.effective_user.is_bot:
-            await _save_photo(msg, topic, update.effective_user, context)
+            ppath = await _save_photo(msg, topic, update.effective_user, context)
+            st_v = _load()
+            first_of_album = not msg.media_group_id or st_v.get("last_album") != msg.media_group_id
+            cap_v = (msg.caption or "").lower()
+            un_v = (context.bot.username or "").lower()
+            asked_v = bool((un_v and f"@{un_v}" in cap_v) or "?" in cap_v or (
+                msg.reply_to_message and msg.reply_to_message.from_user
+                and msg.reply_to_message.from_user.id == context.bot.id))
+            if ppath and update.effective_user.id not in admin_ids and not asked_v:
+                try:
+                    await msg.set_reaction("👀")
+                except Exception as e:  # noqa: BLE001
+                    log.warning("reaction failed: %s", type(e).__name__)
+            if (VISION_ON and ppath and asked_v and first_of_album and update.effective_user.id not in admin_ids
+                    and not st_v.get("tips_off") and _may_reply(st_v, topic, time.time())):
+                if msg.media_group_id:
+                    st_v["last_album"] = msg.media_group_id
+                rt = msg.reply_to_message
+                ctx_v = ((rt.text or rt.caption or "")[:300]) if rt and rt.message_id != topic else ""
+                remark = await asyncio.to_thread(_describe_photo, ppath, msg.caption or "", ctx_v, _topic_title(topic))
+                if remark:
+                    await msg.reply_text("🤖 " + html.escape(remark), parse_mode="HTML")
+                    _mark_reply(st_v, topic, time.time())
+                    _append(LOG, {"ts": datetime.now().isoformat(timespec="seconds"), "topic": topic,
+                                  "bot_action": {"photo_reply": True}})
+                _save(st_v)
         if topic not in TOPICS:
             # Personal / other topics: content is never stored or logged. Only (a) a bare activity
             # timestamp so tips do not interrupt a live conversation, and (b) the opt-out phrase
@@ -326,6 +388,41 @@ def _make_handler(admin_ids):
                         st0["tips_off"] = False
                         await msg.reply_text("🤖 Вернул. Буду писать редко и по делу.")
                 _save(st0)
+            # Every other topic still gets attention: a reaction, a hand-off acknowledgement for
+            # questions addressed to the bot, and a pending counter for the daily report. The text is
+            # classified in memory only; nothing about its content is stored.
+            u0 = update.effective_user
+            t1 = (msg.text or msg.caption or "").strip()
+            if u0 and not u0.is_bot and u0.id not in admin_ids and t1:
+                c1 = classify(t1)
+                uname1 = (context.bot.username or "").lower()
+                addr1 = bool(uname1 and f"@{uname1}" in t1.lower()) or bool(
+                    msg.reply_to_message and msg.reply_to_message.from_user
+                    and msg.reply_to_message.from_user.id == context.bot.id)
+                em1 = "👍" if (c1["task"] or c1["idea"]) else ("👀" if (c1["complaint"] or c1["question"] or addr1) else None)
+                did1: dict = {}
+                if em1:
+                    try:
+                        await msg.set_reaction(em1)
+                        did1["reaction"] = em1
+                    except Exception as e:  # noqa: BLE001
+                        log.warning("reaction failed: %s", type(e).__name__)
+                st1 = _load()
+                now1 = time.time()
+                if addr1 and c1["question"] and not (_TIPS_OFF.search(t1.lower()) or _TIPS_ON.search(t1.lower())):
+                    if _may_reply(st1, topic, now1):
+                        try:
+                            await msg.reply_text("🤖 Принял вопрос, передам Виктору 👌")
+                            _mark_reply(st1, topic, now1)
+                            did1["handoff"] = True
+                        except Exception as e:  # noqa: BLE001
+                            log.warning("reply failed: %s", type(e).__name__)
+                    pend = st1.setdefault("pending", {}).setdefault(str(topic), {"n": 0, "first": msg.message_id})
+                    pend["n"] += 1
+                _save(st1)
+                if did1:
+                    _append(LOG, {"ts": datetime.now().isoformat(timespec="seconds"), "topic": topic,
+                                  "re": msg.message_id, "bot_action": did1})
             return
         user = update.effective_user
         if not user or user.is_bot:
@@ -344,6 +441,10 @@ def _make_handler(admin_ids):
         if addressed and c["question"]:
             rec["flags"]["pings_owner"] = True
         _append(LOG, rec)
+        if is_owner:
+            st_o = _load()
+            if st_o.get("pending", {}).pop(str(topic), None) is not None:
+                _save(st_o)
         if is_owner or not (text or kind != "text"):
             return
 
@@ -399,7 +500,7 @@ def _make_handler(admin_ids):
 
 
 # ── daily report ──────────────────────────────────────────────────────────────
-def build_report(rows: list[dict], backlog: list[dict], gaps: list[str], since: str) -> str:
+def build_report(rows: list[dict], backlog: list[dict], gaps: list[str], since: str, pending: dict | None = None) -> str:
     msgs = [r for r in rows if "bot_action" not in r and r.get("ts", "") >= since]
     acts = [r for r in rows if "bot_action" in r and r.get("ts", "") >= since]
     lines = [f"<b>Отчёт по группе OMF</b> — {datetime.now():%d.%m %H:%M}"]
@@ -439,6 +540,14 @@ def build_report(rows: list[dict], backlog: list[dict], gaps: list[str], since: 
         hand = sum(1 for a in replies if a["bot_action"].get("handoff"))
         if hand:
             lines.append(f"Вопросов передано вам: {hand} (см. «Ждёт лично вас»)")
+    if pending:
+        lines.append("\n<b>Вопросы к боту без вашего ответа (по темам)</b>")
+        for tid, v in list(pending.items())[:8]:
+            lines.append(f"• {_topic_title(int(tid))}: {v['n']}")
+    outside = [a for a in acts if a.get("topic") not in TOPICS]
+    if outside:
+        lines.append(f"Вне тем OMF: реакций {sum(1 for a in outside if a['bot_action'].get('reaction'))}, "
+                     f"ответов на фото {sum(1 for a in outside if a['bot_action'].get('photo_reply'))} (текст не сохраняется)")
     open_backlog = [b for b in backlog if b.get("status") == "new"]
     if open_backlog:
         lines.append(f"\nВ бэклоге ждёт разбора: {len(open_backlog)}")
@@ -457,7 +566,7 @@ def _make_job(admin_ids):
         today = now.date().isoformat()
         if owner and now.hour >= REPORT_HOUR and st.get("last_report") != today:
             since = st.get("last_report_ts") or (now - timedelta(days=1)).isoformat()
-            text = build_report(_read(LOG), _read(BACKLOG), st.get("gaps", []), since)
+            text = build_report(_read(LOG), _read(BACKLOG), st.get("gaps", []), since, st.get("pending"))
             try:
                 await context.bot.send_message(owner, text, parse_mode="HTML", disable_web_page_preview=True)
                 st["last_report"] = today
@@ -519,7 +628,7 @@ def install(app, admin_ids) -> bool:
         app.add_handler(CommandHandler("tips", cmd_tips))
         app.add_handler(MessageHandler(filters.Chat(GROUP_ID) & ~filters.StatusUpdate.ALL, _make_handler(admin_ids)), group=7)
         app.job_queue.run_repeating(_make_job(admin_ids), interval=60, first=30, name="group_watch")
-        log.info("Group watch active (%d OMF topics, report %02d:00, replies <=%d/h)", len(TOPICS), REPORT_HOUR, REPLIES_PER_HOUR)
+        log.info("Group watch active (%d OMF topics, report %02d:00, replies <=%d/h, all topics)", len(TOPICS), REPORT_HOUR, REPLIES_PER_HOUR)
         return True
     except Exception as e:  # noqa: BLE001
         log.warning("group_watch not installed: %s", e)
