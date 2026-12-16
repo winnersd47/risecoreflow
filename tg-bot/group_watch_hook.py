@@ -139,6 +139,16 @@ _FOREIGN = re.compile(r"[Ͱ-Ͽ֐-ࣿ฀-໿ᄀ-ᇿ぀-ヿ"
                       r"㐀-䶿一-鿿가-힯豈-﫿]")
 
 
+# A small model invents commitments and claims actions nobody took. Any answer that promises,
+# dates something, or says it already asked someone is dropped (the caller falls back to the
+# plain hand-off to the owner).
+_PROMISE = re.compile(
+    r"(добавит|сделает|сделаем|сделаю|будет готов|будут готов|подготовит|реализует|исправит|"
+    r"спросил|спрошу|уточнил|уточню|передал|напишет|ответит|"
+    r"завтра|сегодня|скоро|в течение|на этой неделе|на следующей|через\s+\d|\d{1,2}\.\d{1,2}|"
+    r"\bгарантир|обещ)", re.I)
+
+
 def _ask_llm(question: str, context: list[str]) -> str | None:
     system = (
         "Ты — бот OmniMindFlow в рабочей группе, пишешь от лица команды Виктора. Стиль как у Виктора: "
@@ -157,7 +167,7 @@ def _ask_llm(question: str, context: list[str]) -> str | None:
         except Exception as e:  # noqa: BLE001
             log.warning("llm failed: %s", type(e).__name__)
             return None
-        if out and not _FOREIGN.search(out) and 20 <= len(out) <= 600:
+        if out and not _FOREIGN.search(out) and not _PROMISE.search(out) and 20 <= len(out) <= 600:
             return out
     return None
 
