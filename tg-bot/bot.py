@@ -2275,6 +2275,13 @@ def main():
     except Exception as exc:  # noqa: BLE001
         logger.warning("Reminders hook not installed: %s", exc)
 
+    # Shared OMF workspace group: triage + reactions + daily 17:00 report (OMF topics only).
+    try:
+        import group_watch_hook
+        group_watch_hook.install(app, ADMIN_IDS)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Group watch hook not installed: %s", exc)
+
     print("Bot running. Press Ctrl+C to stop.")
     app.run_polling(
         drop_pending_updates=True,

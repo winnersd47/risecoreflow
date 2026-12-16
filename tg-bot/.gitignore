@@ -5,3 +5,7 @@ __pycache__/
 
 omf_funnel_state.json
 reminders_state.json
+group_watch_state.json
+group_watch_log.jsonl
+group_backlog.jsonl
+run_bot.cmd

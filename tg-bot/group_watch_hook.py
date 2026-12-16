@@ -1,0 +1,348 @@
+"""Watch the shared OmniMindFlow workspace group: triage, react, reply, daily report.
+
+Scope (deliberate): ONLY the OMF_* topics of one group are read and stored. Messages in
+the group's other topics (personal/household/design-project topics) are never stored,
+logged or analysed — the handler returns before touching them.
+
+What it does, per incoming message in an OMF topic (never for the owner or bots):
+  * classifies it (task / question / complaint / idea, plus deadlines found in the text);
+  * puts a reaction so the author sees it was noticed (👍 task, 👀 complaint/question);
+  * replies in text only when it is useful and cheap to be right:
+      - a numbered task ("Задача номер …", "Генератор …", "ТЗ …", "Проект: …") →
+        "записал в бэклог", the item is appended to group_backlog.jsonl;
+      - a question addressed to the bot (mention or reply to the bot) → a short answer
+        from the local LLM, grounded only in the recent messages of that topic;
+    all replies are rate-limited (REPLIES_PER_HOUR, one per topic per 15 min);
+  * logs everything to group_watch_log.jsonl (kept 30 days, gitignored).
+
+Every day at REPORT_HOUR (local time, default 17) the owner gets a report in the private
+chat: volumes per topic, captured tasks, complaints, deadlines, every reply/reaction the bot
+made, what needs the owner personally, and any period the bot was offline.
+
+Fail-soft: install() never raises; a failure here cannot stop the rest of the bot.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import re
+import time
+import urllib.request
+from datetime import datetime, timedelta
+
+from telegram.ext import MessageHandler, filters
+
+log = logging.getLogger("group_watch")
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+STATE = os.path.join(HERE, "group_watch_state.json")
+LOG = os.path.join(HERE, "group_watch_log.jsonl")
+BACKLOG = os.path.join(HERE, "group_backlog.jsonl")
+
+GROUP_ID = int(os.environ.get("GW_CHAT_ID") or 0)   # set in tg-bot/.env (private group id, not committed)
+# topic id -> name. Only these are ever read. id 1 is the General topic (no thread id).
+TOPICS = {
+    1: "OMF_аналитика", 18: "OMF_разработка", 32: "OMF_генератор идей", 51: "OMF_источник",
+    101: "OMF_Бэклог", 240: "OMF", 571: "OMF_ДВЕсти", 697: "OMF_запросы", 922: "OMF_основа основ",
+}
+REPORT_HOUR = int(os.environ.get("GW_REPORT_HOUR", "17") or 17)
+REPLIES_PER_HOUR = int(os.environ.get("GW_REPLIES_PER_HOUR", "4") or 4)
+TOPIC_COOLDOWN_MIN = 15
+RETENTION_DAYS = 30
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434/api/chat")
+OLLAMA_MODEL = os.environ.get("GW_MODEL", "qwen2.5:7b")
+USE_LLM = os.environ.get("GW_LLM", "") == "1"
+
+# ── classification ───────────────────────────────────────────────────────────
+_TASK_HEAD = re.compile(r"^\s*(?:[\W_]{0,4})(задача|генератор|тз|проект|поручение)\b", re.I)
+_TASK = re.compile(r"\b(надо|нужно|необходимо|прошу|просьба|сделай|сделать|разработать|добавить|подготовь|требуется)\b", re.I)
+_COMPLAINT = re.compile(r"(негодует|не нра|не нравится|хаос|сбоит|глюч|баг|не работает|ошибк|путаниц|паник|неудобно|дискомфорт|некорректн)", re.I)
+_IDEA = re.compile(r"\b(идея|а что если|можно сделать|предлагаю|давай сделаем)\b", re.I)
+_DEADLINE = re.compile(r"(?:дедлайн|срок)\s*[:\-]?\s*([^\n]{3,60})", re.I)
+_DATE = re.compile(r"\b(\d{1,2}\.\d{1,2}(?:\.\d{2,4})?)(?:\s*(?:в|,)?\s*(\d{1,2}:\d{2}))?")
+_OWNER_PING = re.compile(r"winnersd95|виктор|заказчик негодует", re.I)
+
+
+def classify(text: str) -> dict:
+    t = text or ""
+    head = _TASK_HEAD.match(t)
+    deadline = None
+    m = _DEADLINE.search(t)
+    if m:
+        deadline = m.group(1).strip()
+    elif head and (d := _DATE.search(t)):
+        deadline = " ".join(x for x in d.groups() if x)
+    return {
+        "task": bool(head) or (bool(_TASK.search(t)) and len(t) > 40),
+        "numbered_task": bool(head),
+        "question": "?" in t,
+        "complaint": bool(_COMPLAINT.search(t)),
+        "idea": bool(_IDEA.search(t)),
+        "deadline": deadline,
+        "pings_owner": bool(_OWNER_PING.search(t)),
+    }
+
+
+def _title(text: str) -> str:
+    first = next((ln.strip() for ln in (text or "").splitlines() if ln.strip()), "")
+    return first[:90]
+
+
+# ── state / log ───────────────────────────────────────────────────────────────
+def _load() -> dict:
+    try:
+        with open(STATE, encoding="utf-8") as f:
+            d = json.load(f)
+            return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save(st: dict) -> None:
+    tmp = STATE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(st, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, STATE)
+
+
+def _append(path: str, rec: dict) -> None:
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+
+def _read(path: str) -> list[dict]:
+    rows: list[dict] = []
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    rows.append(json.loads(line))
+                except ValueError:
+                    pass
+    except OSError:
+        pass
+    return rows
+
+
+def _prune(now: datetime) -> None:
+    cut = (now - timedelta(days=RETENTION_DAYS)).isoformat()
+    rows = [r for r in _read(LOG) if r.get("ts", "") >= cut]
+    with open(LOG, "w", encoding="utf-8") as f:
+        for r in rows:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+
+
+# ── LLM answer (local Ollama), Russian-only ───────────────────────────────────
+_FOREIGN = re.compile(r"[Ͱ-Ͽ֐-ࣿ฀-໿ᄀ-ᇿ぀-ヿ"
+                      r"㐀-䶿一-鿿가-힯豈-﫿]")
+
+
+def _ask_llm(question: str, context: list[str]) -> str | None:
+    system = (
+        "Ты — бот OmniMindFlow в рабочей группе, пишешь от лица команды Виктора. Стиль как у Виктора: "
+        "коротко (1–3 предложения, до 350 знаков), на «ты», тепло и по-дружески, без канцелярита и "
+        "оборотов вроде «в соответствии с», можно одну эмодзи. Отвечай только по фактам из переданной "
+        "переписки. Не обещай сроки, цены и результат. Если ответа в переписке нет — честно скажи это и "
+        "добавь, что спросишь у Виктора. Только русский язык."
+    )
+    user = "Последние сообщения темы:\n" + "\n".join(context[-15:]) + f"\n\nВопрос к боту: {question}"
+    body = json.dumps({"model": OLLAMA_MODEL, "stream": False, "options": {"temperature": 0.2},
+                       "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}).encode()
+    for _ in range(2):
+        try:
+            req = urllib.request.Request(OLLAMA_URL, body, {"Content-Type": "application/json"})
+            out = json.load(urllib.request.urlopen(req, timeout=90))["message"]["content"].strip()
+        except Exception as e:  # noqa: BLE001
+            log.warning("llm failed: %s", type(e).__name__)
+            return None
+        if out and not _FOREIGN.search(out) and 20 <= len(out) <= 600:
+            return out
+    return None
+
+
+# ── rate limiting ─────────────────────────────────────────────────────────────
+def _may_reply(st: dict, topic: int, now: float) -> bool:
+    hist = [t for t in st.get("reply_times", []) if now - t < 3600]
+    st["reply_times"] = hist
+    if len(hist) >= REPLIES_PER_HOUR:
+        return False
+    last = st.get("topic_last", {}).get(str(topic), 0)
+    return now - last >= TOPIC_COOLDOWN_MIN * 60
+
+
+def _mark_reply(st: dict, topic: int, now: float) -> None:
+    st.setdefault("reply_times", []).append(now)
+    st.setdefault("topic_last", {})[str(topic)] = now
+
+
+# ── handler ───────────────────────────────────────────────────────────────────
+def _make_handler(admin_ids):
+    async def on_msg(update, context):
+        msg = update.effective_message
+        if not msg or not update.effective_chat or update.effective_chat.id != GROUP_ID:
+            return
+        topic = msg.message_thread_id or 1
+        if topic not in TOPICS:                       # personal / other topics: never touched
+            return
+        user = update.effective_user
+        if not user or user.is_bot:
+            return
+        text = (msg.text or msg.caption or "").strip()
+        is_owner = user.id in admin_ids
+        c = classify(text)
+        kind = "poll" if msg.poll else ("media" if (msg.photo or msg.video or msg.document) else "text")
+        rec = {"ts": datetime.now().isoformat(timespec="seconds"), "topic": topic, "id": msg.message_id,
+               "from": user.first_name or "?", "owner": is_owner, "kind": kind, "text": text[:600],
+               "flags": {k: v for k, v in c.items() if v}}
+        bot_username = (context.bot.username or "").lower()
+        addressed = bool(bot_username and f"@{bot_username}" in text.lower()) or bool(
+            msg.reply_to_message and msg.reply_to_message.from_user
+            and msg.reply_to_message.from_user.id == context.bot.id)
+        if addressed and c["question"]:
+            rec["flags"]["pings_owner"] = True
+        _append(LOG, rec)
+        if is_owner or not (text or kind != "text"):
+            return
+
+        st = _load()
+        now = time.time()
+
+        # reaction: cheap acknowledgement (what the customer asked for explicitly)
+        emoji = "👍" if (c["task"] or c["idea"]) else ("👀" if (c["complaint"] or c["question"] or addressed) else None)
+        did: dict = {}
+        if emoji:
+            try:
+                await msg.set_reaction(emoji)
+                did["reaction"] = emoji
+            except Exception as e:  # noqa: BLE001
+                log.warning("reaction failed: %s", type(e).__name__)
+
+        reply_text = None
+        if c["numbered_task"] and _may_reply(st, topic, now):
+            _append(BACKLOG, {"ts": rec["ts"], "topic": TOPICS[topic], "msg_id": msg.message_id, "title": _title(text),
+                              "deadline": c["deadline"], "status": "new", "from": rec["from"]})
+            reply_text = f"🤖 Принято! Закинул в бэклог: «{_title(text)}». Сроки скажет Виктор, когда прикинет."
+            did["backlog"] = True
+        elif addressed and c["question"] and _may_reply(st, topic, now):
+            # A 7B local model invents promises and claims actions nobody took ("спросил у Виктора"),
+            # so by default the bot only acknowledges and hands the question to the owner (it shows up
+            # in the daily report under "ждёт лично вас"). GW_LLM=1 enables grounded LLM answers.
+            ans = None
+            if USE_LLM:
+                ctx = [f"{r['from']}: {r['text'][:200]}" for r in _read(LOG) if r.get("topic") == topic and r.get("text")]
+                ans = await asyncio.to_thread(_ask_llm, text, ctx)
+            reply_text = ("🤖 " + ans) if ans else "🤖 Принял вопрос, передам Виктору 👌"
+            did["handoff"] = True
+            did["llm"] = bool(ans)
+        if reply_text:
+            try:
+                await msg.reply_text(reply_text)
+                _mark_reply(st, topic, now)
+                did["reply"] = reply_text[:300]
+            except Exception as e:  # noqa: BLE001
+                log.warning("reply failed: %s", type(e).__name__)
+        if did:
+            _append(LOG, {"ts": datetime.now().isoformat(timespec="seconds"), "topic": topic, "re": msg.message_id,
+                          "bot_action": did})
+        _save(st)
+
+    return on_msg
+
+
+# ── daily report ──────────────────────────────────────────────────────────────
+def build_report(rows: list[dict], backlog: list[dict], gaps: list[str], since: str) -> str:
+    msgs = [r for r in rows if "bot_action" not in r and r.get("ts", "") >= since]
+    acts = [r for r in rows if "bot_action" in r and r.get("ts", "") >= since]
+    lines = [f"<b>Отчёт по группе OMF</b> — {datetime.now():%d.%m %H:%M}"]
+    if not msgs:
+        lines.append("Новых сообщений в темах OMF: нет.")
+    else:
+        by: dict[str, int] = {}
+        for r in msgs:
+            by[TOPICS.get(r["topic"], str(r["topic"]))] = by.get(TOPICS.get(r["topic"], str(r["topic"])), 0) + 1
+        who = sorted({r["from"] for r in msgs if not r.get("owner")})
+        lines.append(f"Сообщений: {len(msgs)} (" + ", ".join(f"{k} {v}" for k, v in sorted(by.items(), key=lambda x: -x[1])) + ")")
+        if who:
+            lines.append("Писали: " + ", ".join(who))
+    tasks = [r for r in msgs if r.get("flags", {}).get("numbered_task") and not r.get("owner")]
+    if tasks:
+        lines.append("\n<b>Новые задачи</b>")
+        lines += [f"• {_title(r['text'])} ({TOPICS.get(r['topic'])})" for r in tasks[:8]]
+    comp = [r for r in msgs if r.get("flags", {}).get("complaint") and not r.get("owner")]
+    if comp:
+        lines.append("\n<b>Замечания и недовольство</b>")
+        lines += [f"• {r['text'][:110].replace(chr(10), ' ')}" for r in comp[:6]]
+    dl = [(r["flags"]["deadline"], r) for r in msgs if r.get("flags", {}).get("deadline")]
+    if dl:
+        lines.append("\n<b>Сроки в сообщениях</b>")
+        lines += [f"• {d} — {_title(r['text'])[:60]}" for d, r in dl[:6]]
+    need = [r for r in msgs if r.get("flags", {}).get("pings_owner") and not r.get("owner")]
+    if need:
+        lines.append("\n<b>Ждёт лично вас</b>")
+        lines += [f"• {r['text'][:110].replace(chr(10), ' ')}" for r in need[:6]]
+    if acts:
+        reacts = sum(1 for a in acts if a["bot_action"].get("reaction"))
+        replies = [a for a in acts if a["bot_action"].get("reply")]
+        lines.append(f"\n<b>Что сделал бот</b>: реакций {reacts}, ответов {len(replies)}, в бэклог {sum(1 for a in acts if a['bot_action'].get('backlog'))}")
+        for a in replies[:6]:
+            lines.append(f"• {a['bot_action']['reply'][:140]}")
+        hand = sum(1 for a in replies if a["bot_action"].get("handoff"))
+        if hand:
+            lines.append(f"Вопросов передано вам: {hand} (см. «Ждёт лично вас»)")
+    open_backlog = [b for b in backlog if b.get("status") == "new"]
+    if open_backlog:
+        lines.append(f"\nВ бэклоге ждёт разбора: {len(open_backlog)}")
+    if gaps:
+        lines.append("\n⚠ Бот был выключен, сообщения за это время не обработаны: " + "; ".join(gaps[-3:]))
+    text = "\n".join(lines)
+    return text[:3900]
+
+
+def _make_job(admin_ids):
+    async def tick(context):
+        owner = min(admin_ids) if admin_ids else None
+        st = _load()
+        now = datetime.now()
+        st["heartbeat"] = now.isoformat(timespec="seconds")
+        today = now.date().isoformat()
+        if owner and now.hour >= REPORT_HOUR and st.get("last_report") != today:
+            since = st.get("last_report_ts") or (now - timedelta(days=1)).isoformat()
+            text = build_report(_read(LOG), _read(BACKLOG), st.get("gaps", []), since)
+            try:
+                await context.bot.send_message(owner, text, parse_mode="HTML", disable_web_page_preview=True)
+                st["last_report"] = today
+                st["last_report_ts"] = now.isoformat(timespec="seconds")
+                st["gaps"] = []
+                _prune(now)
+            except Exception as e:  # noqa: BLE001 — retry next tick
+                log.warning("report send failed: %s", type(e).__name__)
+        _save(st)
+
+    return tick
+
+
+def install(app, admin_ids) -> bool:
+    try:
+        if not admin_ids or app.job_queue is None or not GROUP_ID:
+            log.warning("group_watch: no admin ids / job queue / GW_CHAT_ID — not installed")
+            return False
+        st = _load()
+        hb = st.get("heartbeat")
+        if hb:
+            try:
+                gap = datetime.now() - datetime.fromisoformat(hb)
+                if gap > timedelta(minutes=15):
+                    st.setdefault("gaps", []).append(f"{hb[5:16].replace('T', ' ')} → {datetime.now():%m-%d %H:%M}")
+            except ValueError:
+                pass
+        st["heartbeat"] = datetime.now().isoformat(timespec="seconds")
+        _save(st)
+        app.add_handler(MessageHandler(filters.Chat(GROUP_ID) & ~filters.StatusUpdate.ALL, _make_handler(admin_ids)), group=7)
+        app.job_queue.run_repeating(_make_job(admin_ids), interval=60, first=30, name="group_watch")
+        log.info("Group watch active (%d OMF topics, report %02d:00, replies <=%d/h)", len(TOPICS), REPORT_HOUR, REPLIES_PER_HOUR)
+        return True
+    except Exception as e:  # noqa: BLE001
+        log.warning("group_watch not installed: %s", e)
+        return False
