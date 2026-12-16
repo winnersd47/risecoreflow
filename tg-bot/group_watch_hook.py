@@ -63,6 +63,37 @@ OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434/api/chat")
 OLLAMA_MODEL = os.environ.get("GW_MODEL", "qwen2.5:7b")
 USE_LLM = os.environ.get("GW_LLM", "") == "1"
 
+# ── photos: saved to a local folder so the owner (and Claude, on request) can look at them ───────
+MEDIA_DIR = os.environ.get("GW_MEDIA_DIR") or os.path.normpath(os.path.join(HERE, "..", "..", "OmniMindFlow", "group_media"))
+
+
+def _topic_title(topic: int) -> str:
+    try:
+        with open(os.path.join(MEDIA_DIR, "topics.json"), encoding="utf-8") as f:
+            return json.load(f).get(str(topic)) or f"topic_{topic}"
+    except (OSError, ValueError):
+        return TOPICS.get(topic) or f"topic_{topic}"
+
+
+async def _save_photo(msg, topic: int, user, context) -> None:
+    try:
+        folder = os.path.join(MEDIA_DIR, re.sub(r"[^\w\-]+", "_", _topic_title(topic), flags=re.U).strip("_")[:50] or "topic")
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, f"{msg.message_id}.jpg")
+        f = await context.bot.get_file(msg.photo[-1].file_id)
+        await f.download_to_drive(path)
+        ctx = ""
+        rt = msg.reply_to_message
+        if rt and rt.message_id != topic:
+            ctx = ((rt.text or rt.caption or "")[:300])
+        _append(os.path.join(MEDIA_DIR, "index.jsonl"), {
+            "id": msg.message_id, "topic": _topic_title(topic), "date": datetime.now().strftime("%Y-%m-%d %H:%M"),
+            "from": user.first_name or "?", "caption": (msg.caption or "")[:400], "reply_to_text": ctx,
+            "file": os.path.relpath(path, MEDIA_DIR)})
+    except Exception as e:  # noqa: BLE001
+        log.warning("photo save failed: %s", type(e).__name__)
+
+
 # ── classification ───────────────────────────────────────────────────────────
 _TASK_HEAD = re.compile(r"^\s*(?:[\W_]{0,4})(задача|генератор|тз|проект|поручение)\b", re.I)
 _TASK = re.compile(r"\b(надо|нужно|необходимо|прошу|просьба|сделай|сделать|разработать|добавить|подготовь|требуется)\b", re.I)
@@ -276,6 +307,8 @@ def _make_handler(admin_ids):
         if not msg or not update.effective_chat or update.effective_chat.id != GROUP_ID:
             return
         topic = msg.message_thread_id or 1
+        if msg.photo and update.effective_user and not update.effective_user.is_bot:
+            await _save_photo(msg, topic, update.effective_user, context)
         if topic not in TOPICS:
             # Personal / other topics: content is never stored or logged. Only (a) a bare activity
             # timestamp so tips do not interrupt a live conversation, and (b) the opt-out phrase
