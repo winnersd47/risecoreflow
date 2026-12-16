@@ -334,8 +334,8 @@ _ROUTES = [   # (regex over the text, request topic id, label)
 
 _EXPLICIT = [   # an explicit project name beats keyword guessing
     (re.compile(r"\b(omf|omnimindflow)\b", re.I), 697, "OMF_запросы"),
-    (re.compile(r"\bdiz\b|павлин", re.I), 667, "DIZ_запросы"),
-    (re.compile(r"плz|\bz-?платформ", re.I), 539, "ПЛZ_бэклог"),
+    (re.compile(r"\b(diz|dad)\b|павлин", re.I), 667, "DIZ_запросы"),
+    (re.compile(r"плz|\bplz\b|\bz-?платформ", re.I), 539, "ПЛZ_бэклог"),
     (re.compile(r"\blive\b", re.I), 715, "Live_запросы"),
 ]
 
