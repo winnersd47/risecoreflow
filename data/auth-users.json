@@ -12,5 +12,12 @@
     "username": "victorysd",
     "passwordHash": "$2b$12$Wp82LrBrsnolB8Nq252MouwyuR1B7VTKY262wfPZw5eWUGCSvx5yy",
     "plan": "agency"
+  },
+  {
+    "id": "3addc034-ef7f-4e69-8bd6-d7175c6dc3a4",
+    "email": "winnersd47@gmail.com",
+    "username": "viktor",
+    "passwordHash": "$2b$12$9H244JCXWuNcnXBZDUaSp.uyhMnnh0YyF.yT/W/uqIPAIO/hh8RPW",
+    "plan": "agency"
   }
 ]
