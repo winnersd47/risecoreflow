@@ -5,11 +5,6 @@ import Link from "next/link";
 import { TrendingUp, Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-const DEMO_USERS: Record<string, { plan: string; username: string }> = {
-  "victorysd.95@gmail.com:Victory123!": { plan: "agency", username: "victorysd" },
-  "winnersd@gmail.com:Admin123!":        { plan: "agency", username: "admin" },
-};
-
 export default function LoginPage() {
   const router = useRouter();
   const [form, setForm] = useState({ email: "", password: "" });
@@ -21,25 +16,23 @@ export default function LoginPage() {
     e.preventDefault();
     setLoading(true); setError("");
 
-    const key = `${form.email.toLowerCase().trim()}:${form.password}`;
-    const user = DEMO_USERS[key];
-
-    if (!user) {
-      setError("Неверный email или пароль");
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: form.email.trim(), password: form.password }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Неверный email или пароль");
+        setLoading(false);
+        return;
+      }
+      router.push("/projects");
+    } catch {
+      setError("Ошибка соединения");
       setLoading(false);
-      return;
     }
-
-    if (typeof window !== "undefined") {
-      localStorage.setItem("rcf_auth", JSON.stringify({
-        email: form.email.toLowerCase().trim(),
-        username: user.username,
-        plan: user.plan,
-        ts: Date.now(),
-      }));
-    }
-
-    router.push("/projects");
   };
 
   const inp = { width: "100%", background: "#0d0b18", border: "1px solid #1e1c38", borderRadius: "0.5rem", padding: "0.75rem 1rem", fontSize: "0.875rem", color: "#ede8ff", outline: "none" };

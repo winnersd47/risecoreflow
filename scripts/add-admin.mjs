@@ -9,8 +9,9 @@ const DB_PATH = path.resolve(__dirname, "../dev.db");
 
 const db = new Database(DB_PATH);
 
-const email = "winnersd@gmail.com";
-const password = "Yjhnljcn/95";
+const email = process.env.ADMIN_EMAIL || "winnersd@gmail.com";
+const password = process.env.ADMIN_PASSWORD;
+if (!password) { console.error("Set ADMIN_PASSWORD env var"); process.exit(1); }
 const username = "admin";
 const plan = "agency";
 
