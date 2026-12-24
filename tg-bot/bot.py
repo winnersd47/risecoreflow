@@ -46,6 +46,8 @@ from telegram import InlineQueryResultArticle, InputTextMessageContent
 
 load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+for _noisy in ("httpx", "httpcore"):   # their INFO lines contain the full Bot API URL, i.e. the bot token
+    logging.getLogger(_noisy).setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
 # ── Knowledge Base (knowledge_base/ в корне RiseCoreFlow) ────────────────────
