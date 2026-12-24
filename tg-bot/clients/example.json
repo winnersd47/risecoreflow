@@ -1,0 +1,23 @@
+{
+  "name": "example",
+  "chat_id": -1000000000000,
+  "topics": {
+    "1": "General",
+    "2": "PRJ_бэклог"
+  },
+  "quiet_topics": [],
+  "routes": [
+    {
+      "pattern": "бэклог|задач",
+      "topic": 2,
+      "label": "PRJ_бэклог"
+    }
+  ],
+  "explicit": [
+    {
+      "pattern": "\\bprj\\b",
+      "topic": 2,
+      "label": "PRJ_бэклог"
+    }
+  ]
+}

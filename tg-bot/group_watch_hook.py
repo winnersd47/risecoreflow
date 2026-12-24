@@ -43,7 +43,19 @@ STATE = os.path.join(HERE, "group_watch_state.json")
 LOG = os.path.join(HERE, "group_watch_log.jsonl")
 BACKLOG = os.path.join(HERE, "group_backlog.jsonl")
 
-GROUP_ID = int(os.environ.get("GW_CHAT_ID") or 0)   # set in tg-bot/.env (private group id, not committed)
+def _load_client() -> dict:
+    """Per-group settings (chat id, topics, quiet topics, routes) from a JSON file kept out of git
+    (clients/<name>.json, see clients/example.json). No file = the defaults below, unchanged."""
+    path = os.environ.get("GW_CLIENT_FILE") or os.path.join(HERE, "clients", "first.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+CLIENT = _load_client()
+GROUP_ID = int(CLIENT.get("chat_id") or os.environ.get("GW_CHAT_ID") or 0)   # tg-bot/.env or the client file (private id, not committed)
 # topic id -> name. Only these are ever read. id 1 is the General topic (no thread id).
 TOPICS = {
     1: "OMF_аналитика", 18: "OMF_разработка", 32: "OMF_генератор идей", 51: "OMF_источник",
@@ -57,6 +69,10 @@ TIP_LAST_HOUR = 20
 TIP_QUIET_MIN = 45
 # Topics where the customer asked for no reactions, replies or tips ("комменты пишу только я"); photos are still saved.
 QUIET_TOPICS = {int(x) for x in os.environ.get("GW_QUIET_TOPICS", "772,1160").replace(" ", "").split(",") if x.isdigit()}
+if CLIENT.get("quiet_topics") is not None:
+    QUIET_TOPICS = {int(x) for x in CLIENT["quiet_topics"]}
+if CLIENT.get("topics"):
+    TOPICS = {int(k): v for k, v in CLIENT["topics"].items()}
 _TIPS_OFF = re.compile(r"(без|не надо|хватит|отключи|убери)\s+(всех\s+)?совет", re.I)
 _TIPS_ON = re.compile(r"(включи|верни|можно)\s+совет", re.I)
 TOPIC_STAT_HOUR = int(os.environ.get("GW_TOPIC_STAT_HOUR", "10") or 10)
@@ -341,6 +357,18 @@ _EXPLICIT = [   # an explicit project name beats keyword guessing
     (re.compile(r"плz|\bplz\b|\bz-?платформ", re.I), 539, "ПЛZ_бэклог"),
     (re.compile(r"\blive\b", re.I), 715, "Live_запросы"),
 ]
+
+
+def _client_routes(key: str, default: list) -> list:
+    """Routes from the client file: [{"pattern": regex, "topic": id, "label": name}, ...]."""
+    items = CLIENT.get(key)
+    if not items:
+        return default
+    return [(re.compile(i["pattern"], re.I), int(i["topic"]), i["label"]) for i in items]
+
+
+_ROUTES = _client_routes("routes", _ROUTES)
+_EXPLICIT = _client_routes("explicit", _EXPLICIT)
 
 
 def route_requirement(text: str) -> tuple[int, str] | None:

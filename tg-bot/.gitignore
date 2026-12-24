@@ -9,3 +9,5 @@ group_watch_state.json
 group_watch_log.jsonl
 group_backlog.jsonl
 run_bot.cmd
+clients/*.json
+!clients/example.json
