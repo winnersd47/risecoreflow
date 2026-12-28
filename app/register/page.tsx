@@ -26,7 +26,7 @@ function RegisterForm() {
       });
       const data = await res.json();
       if (!res.ok) { setError(data.error); setLoading(false); return; }
-      router.push("/projects");
+      router.push("/onboarding");
     } catch { setError("Ошибка сети"); setLoading(false); }
   };
 
