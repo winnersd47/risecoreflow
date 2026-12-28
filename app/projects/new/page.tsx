@@ -76,7 +76,7 @@ export default function NewProjectPage() {
                   onFocus={(e) => { e.target.style.borderColor = "rgba(245,158,11,0.5)"; }}
                   onBlur={(e) => { e.target.style.borderColor = "#1e1c38"; }} />
               </Field>
-              <Field label="Волна">
+              <Field label="Волна запуска" hint="Wave 1 — идея/MVP, Wave 2 — первые продажи, Wave 3 — масштаб">
                 <select value={form.wave} onChange={(e) => setForm({ ...form, wave: e.target.value })}
                   style={inputStyle}
                   onFocus={(e) => { e.target.style.borderColor = "rgba(245,158,11,0.5)"; }}
@@ -108,13 +108,14 @@ export default function NewProjectPage() {
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
     <div>
       <label className="block text-xs font-medium mb-2 uppercase tracking-wider" style={{ color: "#6b6885" }}>
         {label}
       </label>
       {children}
+      {hint && <p className="text-[11px] mt-1" style={{ color: "#3d3a5c" }}>{hint}</p>}
     </div>
   );
 }

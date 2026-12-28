@@ -73,6 +73,9 @@ export default async function LandingPage() {
           </span>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+          <a href="#features" style={{ fontSize: "0.875rem", padding: "0.5rem 0.75rem", color: "#6b6885", textDecoration: "none" }}>Возможности</a>
+          <a href="#pricing" style={{ fontSize: "0.875rem", padding: "0.5rem 0.75rem", color: "#6b6885", textDecoration: "none" }}>Тарифы</a>
+          <a href="#faq" style={{ fontSize: "0.875rem", padding: "0.5rem 0.75rem", color: "#6b6885", textDecoration: "none" }}>FAQ</a>
           <Link href="/login" style={{ fontSize: "0.875rem", padding: "0.5rem 1rem", borderRadius: "0.5rem", color: "#6b6885", textDecoration: "none" }}>Войти</Link>
           <Link href="/register" style={{
             fontSize: "0.875rem", padding: "0.5rem 1rem", borderRadius: "0.5rem",
@@ -112,13 +115,13 @@ export default async function LandingPage() {
 
           <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "2.5rem", marginBottom: "2.5rem" }}>
             {[
-              { label: "Проектов", value: stats.projects },
-              { label: "Постов создано", value: stats.posts },
-              { label: "Пользователей", value: stats.users },
-              { label: "Экспериментов", value: stats.experiments },
+              { label: "инструментов", value: "10" },
+              { label: "пунктов в Launch Playbook", value: "39" },
+              { label: "минут до запуска", value: "< 5" },
+              { label: "бесплатно навсегда", value: "Free" },
             ].map(s => (
               <div key={s.label} style={{ textAlign: "center" }}>
-                <div style={{ fontSize: "1.5rem", fontWeight: 700, fontFamily: "monospace", color: "#f59e0b" }}>{s.value}+</div>
+                <div style={{ fontSize: "1.5rem", fontWeight: 700, fontFamily: "monospace", color: "#f59e0b" }}>{s.value}</div>
                 <div style={{ fontSize: "0.75rem", color: "#6b6885" }}>{s.label}</div>
               </div>
             ))}
@@ -152,13 +155,13 @@ export default async function LandingPage() {
           gap: "2rem", flexWrap: "wrap"
         }}>
           {["Google Gemini AI", "Anthropic Claude", "Telegram Bot API", "LinkedIn", "ProductHunt", "Hacker News"].map(t => (
-            <span key={t} style={{ fontSize: "0.75rem", fontWeight: 500, color: "#3d3a5c" }}>{t}</span>
+            <span key={t} style={{ fontSize: "0.75rem", fontWeight: 500, color: "#8b80b3" }}>{t}</span>
           ))}
         </div>
       </section>
 
       {/* FEATURES */}
-      <section style={{ padding: "5rem 2rem" }}>
+      <section id="features" style={{ padding: "5rem 2rem" }}>
         <div style={{ maxWidth: "64rem", marginLeft: "auto", marginRight: "auto" }}>
           <h2 style={{ fontSize: "1.875rem", fontWeight: 700, textAlign: "center", marginBottom: "1rem", color: "#ede8ff" }}>Всё для продвижения проекта</h2>
           <p style={{ textAlign: "center", marginBottom: "3rem", color: "#6b6885" }}>6 профессиональных инструментов в одном дашборде</p>
@@ -230,7 +233,7 @@ export default async function LandingPage() {
       </section>
 
       {/* PRICING */}
-      <section style={{ padding: "5rem 2rem", background: "#0a0914" }}>
+      <section id="pricing" style={{ padding: "5rem 2rem", background: "#0a0914" }}>
         <div style={{ maxWidth: "56rem", marginLeft: "auto", marginRight: "auto" }}>
           <h2 style={{ fontSize: "1.875rem", fontWeight: 700, textAlign: "center", marginBottom: "3rem", color: "#ede8ff" }}>Простые тарифы</h2>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "1.25rem" }}>
@@ -321,7 +324,7 @@ export default async function LandingPage() {
       </section>
 
       {/* FAQ */}
-      <section style={{ padding: "4rem 2rem", background: "#0a0914" }}>
+      <section id="faq" style={{ padding: "4rem 2rem", background: "#0a0914" }}>
         <div style={{ maxWidth: "42rem", marginLeft: "auto", marginRight: "auto" }}>
           <h2 style={{ fontSize: "1.5rem", fontWeight: 700, textAlign: "center", marginBottom: "2rem", color: "#ede8ff" }}>Часто задаваемые вопросы</h2>
           <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>

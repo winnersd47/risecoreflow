@@ -66,7 +66,12 @@ export default function LoginPage() {
               onBlur={e => (e.target.style.borderColor = "#1e1c38")} />
           </div>
           <div>
-            <label className="block text-xs uppercase tracking-wider mb-1.5" style={{ color: "#6b6885" }}>Пароль</label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-xs uppercase tracking-wider" style={{ color: "#6b6885" }}>Пароль</label>
+              <Link href="/forgot-password" className="text-xs" style={{ color: "#6b6885", textDecoration: "underline" }}>
+                Забыли пароль?
+              </Link>
+            </div>
             <div className="relative">
               <input type={showPwd ? "text" : "password"} required value={form.password}
                 onChange={e => setForm({ ...form, password: e.target.value })}

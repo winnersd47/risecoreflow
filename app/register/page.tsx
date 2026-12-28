@@ -13,6 +13,7 @@ function RegisterForm() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [showPwd, setShowPwd] = useState(false);
+  const [showPromo, setShowPromo] = useState(!!(searchParams.get("ref") || searchParams.get("promo")));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -65,6 +66,7 @@ function RegisterForm() {
               placeholder="yourname" style={inp}
               onFocus={e => (e.target.style.borderColor = "rgba(245,158,11,0.5)")}
               onBlur={e => (e.target.style.borderColor = "#1e1c38")} />
+            <p className="text-[11px] mt-1" style={{ color: "#3d3a5c" }}>Только латиница, цифры и _, без пробелов</p>
           </div>
           <div>
             <label className="block text-xs uppercase tracking-wider mb-1.5" style={{ color: "#6b6885" }}>Пароль</label>
@@ -81,33 +83,39 @@ function RegisterForm() {
             </div>
           </div>
           <div>
-            <label className="block text-xs uppercase tracking-wider mb-1.5" style={{ color: "#6b6885" }}>
-              Промокод <span style={{ color: "#3d3a5c" }}>(необязательно)</span>
-            </label>
-            <input value={form.promoCode} onChange={e => setForm({ ...form, promoCode: e.target.value.toUpperCase() })}
-              placeholder="RISECOREFLOW" style={{ ...inp, borderColor: form.promoCode ? "rgba(245,158,11,0.4)" : "#1e1c38" }}
-              onFocus={e => (e.target.style.borderColor = "rgba(245,158,11,0.5)")}
-              onBlur={e => (e.target.style.borderColor = form.promoCode ? "rgba(245,158,11,0.4)" : "#1e1c38")} />
-            {form.promoCode === "RISECOREFLOW" && (
-              <div className="text-[10px] mt-1" style={{ color: "#86efac" }}>✓ 30 дней Pro бесплатно</div>
+            <button type="button" onClick={() => setShowPromo(!showPromo)}
+              className="text-xs" style={{ color: "#6b6885", background: "none", border: "none", cursor: "pointer", padding: 0, textDecoration: "underline" }}>
+              {showPromo ? "Скрыть" : "Есть промокод или реферальный код?"}
+            </button>
+            {showPromo && (
+              <div className="mt-3 space-y-3">
+                <div>
+                  <label className="block text-xs uppercase tracking-wider mb-1.5" style={{ color: "#6b6885" }}>Промокод</label>
+                  <input value={form.promoCode} onChange={e => setForm({ ...form, promoCode: e.target.value.toUpperCase() })}
+                    placeholder="RISECOREFLOW" style={{ ...inp, borderColor: form.promoCode ? "rgba(245,158,11,0.4)" : "#1e1c38" }}
+                    onFocus={e => (e.target.style.borderColor = "rgba(245,158,11,0.5)")}
+                    onBlur={e => (e.target.style.borderColor = form.promoCode ? "rgba(245,158,11,0.4)" : "#1e1c38")} />
+                  {form.promoCode === "RISECOREFLOW" && (
+                    <div className="text-[10px] mt-1" style={{ color: "#86efac" }}>✓ 30 дней Pro бесплатно</div>
+                  )}
+                </div>
+                <div>
+                  <label className="block text-xs uppercase tracking-wider mb-1.5" style={{ color: "#6b6885" }}>Реферальный код</label>
+                  <input value={form.referralCode} onChange={e => setForm({ ...form, referralCode: e.target.value.toUpperCase() })}
+                    placeholder="A3F9B2" style={inp}
+                    onFocus={e => (e.target.style.borderColor = "rgba(245,158,11,0.5)")}
+                    onBlur={e => (e.target.style.borderColor = "#1e1c38")} />
+                </div>
+              </div>
             )}
-          </div>
-          <div>
-            <label className="block text-xs uppercase tracking-wider mb-1.5" style={{ color: "#6b6885" }}>
-              Реферальный код <span style={{ color: "#3d3a5c" }}>(необязательно)</span>
-            </label>
-            <input value={form.referralCode} onChange={e => setForm({ ...form, referralCode: e.target.value.toUpperCase() })}
-              placeholder="A3F9B2" style={inp}
-              onFocus={e => (e.target.style.borderColor = "rgba(245,158,11,0.5)")}
-              onBlur={e => (e.target.style.borderColor = "#1e1c38")} />
           </div>
 
           {error && <div className="text-xs p-3 rounded-lg" style={{ background: "rgba(239,68,68,0.1)", color: "#fca5a5", border: "1px solid rgba(239,68,68,0.2)" }}>{error}</div>}
 
-          <div className="text-xs" style={{ color: "#3d3a5c" }}>
+          <div className="text-xs" style={{ color: "#6b6885" }}>
             Регистрируясь, ты соглашаешься с{" "}
-            <Link href="/terms" className="underline" style={{ color: "#6b6885" }}>Terms of Service</Link>{" "}и{" "}
-            <Link href="/privacy" className="underline" style={{ color: "#6b6885" }}>Privacy Policy</Link>.
+            <Link href="/terms" className="underline" style={{ color: "#a78bfa" }}>Условиями использования</Link>{" "}и{" "}
+            <Link href="/privacy" className="underline" style={{ color: "#a78bfa" }}>Политикой конфиденциальности</Link>.
           </div>
 
           <Button type="submit" disabled={loading} className="w-full" size="lg">
