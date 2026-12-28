@@ -73,13 +73,13 @@ export default async function LandingPage() {
           </span>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-          <a href="#features" style={{ fontSize: "0.875rem", padding: "0.5rem 0.75rem", color: "#6b6885", textDecoration: "none" }}>Возможности</a>
-          <a href="#pricing" style={{ fontSize: "0.875rem", padding: "0.5rem 0.75rem", color: "#6b6885", textDecoration: "none" }}>Тарифы</a>
-          <a href="#faq" style={{ fontSize: "0.875rem", padding: "0.5rem 0.75rem", color: "#6b6885", textDecoration: "none" }}>FAQ</a>
-          <Link href="/login" style={{ fontSize: "0.875rem", padding: "0.5rem 1rem", borderRadius: "0.5rem", color: "#6b6885", textDecoration: "none" }}>Войти</Link>
+          <a href="#features" className="hidden sm:block" style={{ fontSize: "0.875rem", padding: "0.5rem 0.75rem", color: "#6b6885", textDecoration: "none" }}>Возможности</a>
+          <a href="#pricing" className="hidden sm:block" style={{ fontSize: "0.875rem", padding: "0.5rem 0.75rem", color: "#6b6885", textDecoration: "none" }}>Тарифы</a>
+          <a href="#faq" className="hidden sm:block" style={{ fontSize: "0.875rem", padding: "0.5rem 0.75rem", color: "#6b6885", textDecoration: "none" }}>FAQ</a>
+          <Link href="/login" style={{ fontSize: "0.875rem", padding: "0.5rem 1rem", borderRadius: "0.5rem", color: "#6b6885", textDecoration: "none", whiteSpace: "nowrap" }}>Войти</Link>
           <Link href="/register" style={{
             fontSize: "0.875rem", padding: "0.5rem 1rem", borderRadius: "0.5rem",
-            fontWeight: 600, textDecoration: "none",
+            fontWeight: 600, textDecoration: "none", whiteSpace: "nowrap",
             background: "linear-gradient(135deg, #f59e0b, #d97706)", color: "#07060d"
           }}>
             Начать бесплатно →
